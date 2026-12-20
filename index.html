@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#080614" />
+    <title>I NEED HOOD — Spell Fight 2.5D (CT vs Founders)</title>
+    <script type="module" crossorigin src="./assets/index-CDACC03E.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-bByjxexq.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="arena-canvas" aria-label="I Need Hood Spell Fight 2.5D Arena"></canvas>
+
+      <!-- Initial splash overlay: the ONLY tap required by browsers to unlock AudioContext + Mic -->
+      <div id="splash-overlay" class="overlay visible" role="button" tabindex="0" aria-label="Tap to enter arena and enable microphone">
+        <div class="splash-card">
+          <div class="crown-badge">♛ I NEED HOOD</div>
+          <h1 class="splash-title">SPELL FIGHT <span>2.5D</span></h1>
+          <div class="faction-tag">CT (CRYPTO TWITTER) &nbsp;VS&nbsp; FOUNDERS</div>
+          <div class="matchup-pill">0xYAS &nbsp;⚡&nbsp; SEE-ZED</div>
+
+          <div class="voice-guide">
+            <div class="guide-label">ZERO-BUTTON PURE VOICE COMBAT — SPEAK IN ENGLISH</div>
+            <div class="guide-grid">
+              <div class="guide-item">
+                <span class="cmd cyan">"PUNCH"</span>
+                <span class="desc">Fast neon energy strike</span>
+              </div>
+              <div class="guide-item">
+                <span class="cmd magenta">"BAN"</span>
+                <span class="desc">Drop BAN hammer &amp; stun</span>
+              </div>
+              <div class="guide-item">
+                <span class="cmd crimson">"RONIN SLASH"</span>
+                <span class="desc">Katana dash-slash</span>
+              </div>
+            </div>
+            <div class="power-tip">LOUDER VOICE = STRONGER ATTACK &nbsp;(NORMAL → MAX → OVERDRIVE)</div>
+          </div>
+
+          <div class="tap-cta">TAP ANYWHERE TO ENTER ARENA</div>
+          <div class="mic-note">Unlocks Microphone &amp; Web Audio • 100% Client-Side • No Buttons</div>
+        </div>
+      </div>
+
+      <!-- Victory / Defeat overlay: voice "REMATCH" or tap anywhere to replay -->
+      <div id="end-overlay" class="overlay" role="button" tabindex="0" aria-label="Say rematch or tap to play again">
+        <div class="splash-card end-card">
+          <div id="end-eyebrow" class="crown-badge">♛ MATCH COMPLETE</div>
+          <h2 id="end-title" class="splash-title">CT WINS</h2>
+          <div id="end-subtitle" class="faction-tag">FOUNDER EVICTED FROM THE HOOD</div>
+          <div id="end-stats" class="stats-row"></div>
+          <div class="tap-cta">SAY "REMATCH" OR TAP TO PLAY AGAIN</div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
