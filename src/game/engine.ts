@@ -13,8 +13,10 @@ import type { RetroSfx } from "../audio/sfx";
 export type FighterAnimState =
   | "idle"
   | "charge"
+  | "punch_windup"
   | "punch"
   | "ban_cast"
+  | "slash_windup"
   | "slash"
   | "hit"
   | "stunned"
@@ -36,11 +38,22 @@ export interface Fighter {
   facing: 1 | -1;
   state: FighterAnimState;
   stateTimer: number;
+  stateDuration: number;
   flashTimer: number;
   stunTimer: number;
   chargeGlow: number;
   telegraphLabel: string;
   telegraphProgress: number;
+}
+
+export interface AfterimageGhost {
+  x: number;
+  y: number;
+  pose: string;
+  isPlayer: boolean;
+  life: number;
+  maxLife: number;
+  color: string;
 }
 
 export interface EnergyBeam {
@@ -123,6 +136,12 @@ export interface HudVoiceState {
   comboCount: number;
 }
 
+interface PendingStrike {
+  kind: "punch" | "slash";
+  timer: number;
+  scale: PowerScale;
+}
+
 export class GameEngine {
   public phase: MatchPhase = "splash";
   public time = 0;
@@ -133,6 +152,7 @@ export class GameEngine {
   public beams: EnergyBeam[] = [];
   public banHammer: BanHammerEffect | null = null;
   public slashArc: SlashArcEffect | null = null;
+  public afterimages: AfterimageGhost[] = [];
 
   public particles: Particle[] = [];
   public shockwaves: Shockwave[] = [];
@@ -143,11 +163,13 @@ export class GameEngine {
   public shakeIntensity = 0;
   public cameraZoom = 1.0;
   public targetZoom = 1.0;
+  public cameraZoomTimer = 0;
   public cameraFocusX = 0;
   public targetFocusX = 0;
   public screenFlash = 0;
   public screenFlashColor = "#ffffff";
 
+  private pendingStrike: PendingStrike | null = null;
   private aiDecisionTimer = 2.4;
   private attackIndex = 0;
   private readonly founderTelegraphs = ["4!", "IGNORE FUD", "SAFU SHIELD"];
@@ -196,6 +218,7 @@ export class GameEngine {
       facing: 1,
       state: "idle",
       stateTimer: 0,
+      stateDuration: 0.4,
       flashTimer: 0,
       stunTimer: 0,
       chargeGlow: 0,
@@ -219,6 +242,7 @@ export class GameEngine {
       facing: -1,
       state: "idle",
       stateTimer: 0,
+      stateDuration: 0.4,
       flashTimer: 0,
       stunTimer: 0,
       chargeGlow: 0,
@@ -234,14 +258,17 @@ export class GameEngine {
     this.beams = [];
     this.banHammer = null;
     this.slashArc = null;
+    this.afterimages = [];
     this.particles = [];
     this.shockwaves = [];
     this.cracks = [];
     this.popups = [];
+    this.pendingStrike = null;
     this.hitstopTimer = 0;
     this.shakeIntensity = 0;
     this.cameraZoom = 1.0;
     this.targetZoom = 1.0;
+    this.cameraZoomTimer = 0;
     this.cameraFocusX = 0;
     this.targetFocusX = 0;
     this.screenFlash = 0;
@@ -302,51 +329,126 @@ export class GameEngine {
     }
 
     if (intent === "punch") {
-      this.castPunch(scale);
+      this.startPunchWindup(scale);
     } else if (intent === "ban") {
       this.castBan(scale);
     } else if (intent === "slash") {
-      this.castSlash(scale);
+      this.startSlashWindup(scale);
     }
   }
 
-  private castPunch(scale: PowerScale): void {
-    this.player.state = "punch";
-    this.player.stateTimer = 0.42;
-    this.player.x = -0.34;
-    this.player.y = 0.14;
+  private setFighterState(f: Fighter, state: FighterAnimState, duration: number): void {
+    f.state = state;
+    f.stateTimer = duration;
+    f.stateDuration = Math.max(0.01, duration);
+  }
+
+  private spawnDust(x: number, dir: number, count: number, color = "rgba(195, 220, 255, 0.55)"): void {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 0.08,
+        y: 0.01 + Math.random() * 0.04,
+        vx: -dir * (0.25 + Math.random() * 0.65),
+        vy: 0.08 + Math.random() * 0.22,
+        size: 6 + Math.random() * 8,
+        color,
+        life: 0.28 + Math.random() * 0.2,
+        maxLife: 0.48,
+        kind: "smoke"
+      });
+    }
+  }
+
+  private spawnDashAfterimages(
+    startX: number,
+    endX: number,
+    pose: string,
+    isPlayer: boolean,
+    color: string,
+    count = 3
+  ): void {
+    for (let i = 0; i < count; i++) {
+      const t = (i + 1) / (count + 1);
+      this.afterimages.push({
+        x: startX + (endX - startX) * t,
+        y: 0,
+        pose,
+        isPlayer,
+        life: 0.22 + i * 0.05,
+        maxLife: 0.34,
+        color
+      });
+    }
+  }
+
+  private punchCameraZoom(zoom: number, focusX: number, duration: number): void {
+    this.targetZoom = Math.max(this.targetZoom, zoom);
+    this.targetFocusX = focusX;
+    this.cameraZoomTimer = Math.max(this.cameraZoomTimer, duration);
+  }
+
+  private startPunchWindup(scale: PowerScale): void {
+    this.setFighterState(this.player, "punch_windup", 0.065);
     this.player.chargeGlow = 1;
+    this.spawnDust(this.player.x, 1, 5);
+    this.pendingStrike = { kind: "punch", timer: 0.065, scale };
+  }
+
+  private executePunch(scale: PowerScale): void {
+    const startX = this.player.x;
+    const targetX = Math.min(this.enemy.x - 0.36, -0.06);
+    this.setFighterState(this.player, "punch", 0.42);
+    this.player.x = targetX;
+    this.player.y = 0.06;
+    this.player.chargeGlow = 1;
+
+    this.spawnDashAfterimages(startX, targetX, "0xyas-punch", true, "rgba(70, 235, 255, 0.58)", 2);
+    this.spawnDust(startX, 1, 7);
 
     const baseDamage = 14;
     const dmg = Math.round(baseDamage * scale.multiplier);
-    const knockback = 0.14 * scale.multiplier;
+    const knockback = 0.16 * scale.multiplier;
 
     this.hud.transcript = scale.tier === "OVERDRIVE" ? "OVERDRIVE PUNCH!!" : "PUNCH!!";
     this.sfx.playPunch(scale.tier);
 
     this.beams.push({
-      x1: this.player.x + 0.15,
-      y1: 0.43,
+      x1: this.player.x + 0.2,
+      y1: 0.88,
       x2: this.enemy.x - 0.04,
-      y2: 0.28,
-      life: 0.34,
-      maxLife: 0.34,
+      y2: 0.82,
+      life: 0.28,
+      maxLife: 0.28,
       tier: scale.tier,
       color: scale.tier === "OVERDRIVE" ? "#3df5ff" : "#56e4ff"
     });
 
-    this.damageEnemy(dmg, knockback, scale, false);
+    this.shockwaves.push({
+      x: this.enemy.x - 0.05,
+      radius: 0.04,
+      maxRadius: 0.3 + scale.volume01 * 0.22,
+      color: "#56f7ff",
+      life: 0.28,
+      maxLife: 0.28,
+      lineWidth: 3.5
+    });
+
+    this.damageEnemy(dmg, knockback, scale, scale.tier === "OVERDRIVE");
+    this.hitstopTimer = scale.tier === "OVERDRIVE" ? 0.095 : scale.tier === "MAX" ? 0.07 : 0.055;
 
     if (scale.tier === "OVERDRIVE") {
-      this.spawnPopup(this.player.x - 0.2, 0.62, "OVERDRIVE!", "#ffdf4f", 1.2);
+      this.punchCameraZoom(1.08, 0.12, 0.32);
+      this.spawnPopup(this.player.x - 0.18, 0.62, "OVERDRIVE!", "#ffdf4f", 1.2);
       this.screenFlash = 0.32;
       this.screenFlashColor = "#3df5ff";
+    } else if (scale.tier === "MAX") {
+      this.punchCameraZoom(1.04, 0.08, 0.24);
     }
   }
 
   private castBan(scale: PowerScale): void {
-    this.player.state = "ban_cast";
-    this.player.stateTimer = 0.46;
+    this.pendingStrike = null;
+    this.setFighterState(this.player, "ban_cast", 0.52);
     this.player.chargeGlow = 1;
 
     const wasTelegraphing = this.enemy.state === "telegraph";
@@ -357,7 +459,7 @@ export class GameEngine {
       x: this.enemy.x,
       y: 1.35,
       phase: "falling",
-      timer: 0.16,
+      timer: 0.15,
       tier: scale.tier,
       interrupted: wasTelegraphing
     };
@@ -366,15 +468,19 @@ export class GameEngine {
     const dmg = Math.round(baseDmg * scale.multiplier);
     const stunDuration = (wasTelegraphing ? 2.6 : 1.7) * (0.85 + scale.volume01 * 0.65);
 
-    this.damageEnemy(dmg, 0.08 * scale.multiplier, scale, false);
+    this.damageEnemy(dmg, 0.1 * scale.multiplier, scale, wasTelegraphing || scale.tier === "OVERDRIVE");
     this.enemy.state = "stunned";
     this.enemy.stunTimer = stunDuration;
+    this.enemy.stateDuration = stunDuration;
     this.enemy.telegraphLabel = "";
     this.enemy.telegraphProgress = 0;
 
     if (wasTelegraphing) {
       this.stats.interrupts += 1;
+      this.punchCameraZoom(1.07, 0.15, 0.34);
       this.spawnPopup(this.enemy.x - 0.34, 0.95, "INTERRUPTED!", "#ffdf4f", 1.0);
+    } else if (scale.tier === "OVERDRIVE") {
+      this.punchCameraZoom(1.06, 0.15, 0.3);
     }
     this.spawnPopup(this.enemy.x + 0.24, 0.42, "BANNED!", "#ff58d6", scale.tier === "OVERDRIVE" ? 1.25 : 1.05);
 
@@ -390,7 +496,7 @@ export class GameEngine {
     this.shockwaves.push({
       x: this.enemy.x,
       radius: 0.05,
-      maxRadius: 0.42 + scale.volume01 * 0.35,
+      maxRadius: 0.44 + scale.volume01 * 0.35,
       color: "#ff48c8",
       life: 0.42,
       maxLife: 0.42,
@@ -398,16 +504,28 @@ export class GameEngine {
     });
   }
 
-  private castSlash(scale: PowerScale): void {
-    this.player.state = "slash";
-    this.player.stateTimer = 0.5;
-    this.player.x = this.enemy.x - 0.62;
+  private startSlashWindup(scale: PowerScale): void {
+    this.setFighterState(this.player, "slash_windup", 0.13);
+    this.player.chargeGlow = 1;
+    this.spawnDust(this.player.x, 1, 6, "rgba(110, 240, 255, 0.5)");
+    this.pendingStrike = { kind: "slash", timer: 0.13, scale };
+  }
+
+  private executeSlash(scale: PowerScale): void {
+    const startX = this.player.x;
+    const targetX = Math.max(-0.2, this.enemy.x - 0.36);
+    this.setFighterState(this.player, "slash", 0.5);
+    this.player.x = targetX;
     this.player.chargeGlow = 1;
     this.stats.slashes += 1;
 
+    // 3 cyan anime afterimage ghosts trailing across the iaijutsu dash
+    this.spawnDashAfterimages(startX, targetX, "0xyas-slash-strike", true, "rgba(62, 245, 255, 0.65)", 3);
+    this.spawnDust(startX, 1, 9, "rgba(140, 245, 255, 0.55)");
+
     const baseDamage = 18;
     const dmg = Math.round(baseDamage * scale.multiplier);
-    const knockback = 0.12 * scale.multiplier;
+    const knockback = 0.16 * scale.multiplier;
 
     this.hud.transcript = scale.tier === "OVERDRIVE" ? "OVERDRIVE RONIN SLASH!!" : "RONIN SLASH!!";
     this.sfx.playSlash(scale.tier);
@@ -415,18 +533,31 @@ export class GameEngine {
     this.slashArc = {
       x: this.enemy.x,
       y: 0.3,
-      life: 0.42,
-      maxLife: 0.42,
+      life: 0.44,
+      maxLife: 0.44,
       tier: scale.tier
     };
 
-    this.damageEnemy(dmg, knockback, scale, false);
-    this.hitstopTimer = scale.tier === "OVERDRIVE" ? 0.09 : 0.06;
+    this.shockwaves.push({
+      x: this.enemy.x,
+      radius: 0.05,
+      maxRadius: 0.36 + scale.volume01 * 0.28,
+      color: "#7df9ff",
+      life: 0.34,
+      maxLife: 0.34,
+      lineWidth: 3.5
+    });
+
+    this.damageEnemy(dmg, knockback, scale, scale.tier === "OVERDRIVE");
+    this.hitstopTimer = scale.tier === "OVERDRIVE" ? 0.10 : scale.tier === "MAX" ? 0.08 : 0.065;
 
     if (scale.tier === "OVERDRIVE") {
-      this.spawnPopup(this.player.x - 0.2, 0.62, "OVERDRIVE!", "#ffdf4f", 1.2);
-      this.screenFlash = 0.3;
+      this.punchCameraZoom(1.11, 0.14, 0.38);
+      this.spawnPopup(this.player.x - 0.18, 0.62, "OVERDRIVE!", "#ffdf4f", 1.2);
+      this.screenFlash = 0.34;
       this.screenFlashColor = "#7df9ff";
+    } else {
+      this.punchCameraZoom(1.05, 0.1, 0.26);
     }
   }
 
@@ -437,20 +568,22 @@ export class GameEngine {
     heavy: boolean
   ): void {
     this.enemy.hp = Math.max(0, this.enemy.hp - dmg);
-    this.enemy.flashTimer = 0.16;
-    this.enemy.vx = Math.min(0.9, knockback * 4.2);
+    this.enemy.flashTimer = 0.18;
+    this.enemy.vx = Math.min(0.95, knockback * 4.5);
+    this.spawnDust(this.enemy.x, -1, heavy ? 8 : 5);
     if (this.enemy.state !== "stunned") {
-      this.enemy.state = "hit";
-      this.enemy.stateTimer = 0.28;
+      this.setFighterState(this.enemy, "hit", 0.34);
     }
 
     this.hud.comboCount += 1;
-    // Drop stale "CHARGING ..." hints so they never overlap the attack effects.
     this.popups = this.popups.filter((p) => !p.text.startsWith("CHARGING"));
-    this.hitstopTimer = heavy ? 0.085 : scale.tier === "OVERDRIVE" ? 0.065 : 0.038;
+    this.hitstopTimer = Math.max(
+      this.hitstopTimer,
+      heavy ? 0.09 : scale.tier === "OVERDRIVE" ? 0.08 : 0.055
+    );
     this.shakeIntensity = Math.max(
       this.shakeIntensity,
-      heavy ? 22 * scale.multiplier : 8 + scale.volume01 * 12
+      heavy ? 22 * scale.multiplier : 9 + scale.volume01 * 12
     );
 
     this.spawnPopup(
@@ -461,11 +594,11 @@ export class GameEngine {
       heavy ? 1.55 : scale.tier === "OVERDRIVE" ? 1.35 : 1.05
     );
 
-    const sparkCount = heavy ? 38 : scale.tier === "OVERDRIVE" ? 26 : 16;
+    const sparkCount = heavy ? 38 : scale.tier === "OVERDRIVE" ? 28 : 18;
     const sparkColor = heavy ? "#ff3548" : scale.tier === "OVERDRIVE" ? "#46f7ff" : "#ff52d8";
     for (let i = 0; i < sparkCount; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = 0.4 + Math.random() * 1.4;
+      const speed = 0.45 + Math.random() * 1.45;
       this.particles.push({
         x: this.enemy.x,
         y: 0.26 + Math.random() * 0.14,
@@ -481,7 +614,9 @@ export class GameEngine {
 
     if (this.enemy.hp <= 0) {
       this.enemy.state = "ko";
+      this.enemy.stateTimer = 0;
       this.phase = "victory";
+      this.punchCameraZoom(1.08, 0.16, 0.6);
       this.sfx.playVictory();
       this.onMatchEnd("CT", { ...this.stats });
     }
@@ -491,16 +626,17 @@ export class GameEngine {
     if (this.phase !== "fighting") return;
     this.player.hp = Math.max(0, this.player.hp - dmg);
     this.player.flashTimer = 0.2;
-    this.player.state = "hit";
-    this.player.stateTimer = 0.32;
-    this.player.vx = -0.6;
+    this.setFighterState(this.player, "hit", 0.36);
+    this.player.vx = -0.68;
+    this.spawnDust(this.player.x, 1, 6);
     this.hud.comboCount = 0;
-    this.shakeIntensity = Math.max(this.shakeIntensity, 12);
+    this.hitstopTimer = Math.max(this.hitstopTimer, 0.065);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 13);
     this.sfx.playEnemyHit();
 
     this.spawnPopup(this.player.x, 0.48, label + " -" + dmg, "#ff5e78", 1.15);
 
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 16; i++) {
       const angle = Math.random() * Math.PI * 2;
       this.particles.push({
         x: this.player.x,
@@ -539,10 +675,18 @@ export class GameEngine {
     const clampedDt = Math.min(dt, 0.05);
     this.time += clampedDt;
 
-    this.cameraZoom += (this.targetZoom - this.cameraZoom) * Math.min(1, clampedDt * 7);
-    this.cameraFocusX += (this.targetFocusX - this.cameraFocusX) * Math.min(1, clampedDt * 6);
+    if (this.cameraZoomTimer > 0) {
+      this.cameraZoomTimer -= clampedDt;
+      if (this.cameraZoomTimer <= 0) {
+        this.targetZoom = 1.0;
+        this.targetFocusX = 0;
+      }
+    }
+
+    this.cameraZoom += (this.targetZoom - this.cameraZoom) * Math.min(1, clampedDt * 8);
+    this.cameraFocusX += (this.targetFocusX - this.cameraFocusX) * Math.min(1, clampedDt * 7);
     this.shakeIntensity = Math.max(0, this.shakeIntensity - clampedDt * 42);
-    this.screenFlash = Math.max(0, this.screenFlash - clampedDt * 2.2);
+    this.screenFlash = Math.max(0, this.screenFlash - clampedDt * 2.4);
 
     this.player.displayHp += (this.player.hp - this.player.displayHp) * Math.min(1, clampedDt * 6);
     this.enemy.displayHp += (this.enemy.hp - this.enemy.displayHp) * Math.min(1, clampedDt * 6);
@@ -565,6 +709,19 @@ export class GameEngine {
       return;
     }
 
+    if (this.pendingStrike && this.phase === "fighting") {
+      this.pendingStrike.timer -= clampedDt;
+      if (this.pendingStrike.timer <= 0) {
+        const strike = this.pendingStrike;
+        this.pendingStrike = null;
+        if (strike.kind === "punch") {
+          this.executePunch(strike.scale);
+        } else {
+          this.executeSlash(strike.scale);
+        }
+      }
+    }
+
     this.updateFighter(this.player, clampedDt);
     this.updateFighter(this.enemy, clampedDt);
 
@@ -583,8 +740,15 @@ export class GameEngine {
 
     f.x += f.vx * dt;
     f.vx *= Math.pow(0.02, dt);
-    const spring = f.state === "punch" || f.state === "slash" ? 3.2 : 5.0;
-    f.x += (f.baseX - f.x) * Math.min(1, dt * spring);
+
+    // Hold lunge position briefly on impact before springing cleanly back to neutral
+    const inActiveHold =
+      (f.state === "punch" || f.state === "slash" || f.state === "enemy_attack") &&
+      f.stateTimer > f.stateDuration * 0.55;
+    if (!inActiveHold) {
+      const spring = f.state === "punch" || f.state === "slash" || f.state === "enemy_attack" ? 5.8 : 5.0;
+      f.x += (f.baseX - f.x) * Math.min(1, dt * spring);
+    }
     f.x = Math.max(-0.82, Math.min(0.82, f.x));
 
     if (f.y > 0) {
@@ -614,17 +778,21 @@ export class GameEngine {
       this.enemy.telegraphProgress += dt / 2.2;
       if (this.enemy.telegraphProgress >= 1) {
         const label = this.enemy.telegraphLabel || "4!";
-        this.enemy.state = "enemy_attack";
-        this.enemy.stateTimer = 0.45;
-        this.enemy.x = 0.16;
+        const startX = this.enemy.x;
+        const targetX = 0.08;
+        this.setFighterState(this.enemy, "enemy_attack", 0.48);
+        this.enemy.x = targetX;
         this.enemy.telegraphLabel = "";
         this.enemy.telegraphProgress = 0;
 
+        this.spawnDashAfterimages(startX, targetX, "seezed-attack", false, "rgba(255, 196, 62, 0.52)", 2);
+        this.spawnDust(startX, -1, 7, "rgba(255, 200, 90, 0.5)");
+
         this.beams.push({
-          x1: this.enemy.x - 0.1,
-          y1: 0.28,
+          x1: this.enemy.x - 0.18,
+          y1: 0.82,
           x2: this.player.x + 0.05,
-          y2: 0.28,
+          y2: 0.78,
           life: 0.28,
           maxLife: 0.28,
           tier: "MAX",
@@ -676,6 +844,11 @@ export class GameEngine {
   }
 
   private updateEffects(dt: number): void {
+    for (let i = this.afterimages.length - 1; i >= 0; i--) {
+      this.afterimages[i].life -= dt;
+      if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
+    }
+
     for (let i = this.beams.length - 1; i >= 0; i--) {
       this.beams[i].life -= dt;
       if (this.beams[i].life <= 0) this.beams.splice(i, 1);
@@ -701,8 +874,8 @@ export class GameEngine {
           p.vy *= -0.35;
         }
       } else if (p.kind === "smoke") {
-        p.vx *= 0.96;
-        p.size += dt * 16;
+        p.vx *= 0.94;
+        p.size += dt * 18;
       }
       if (p.life <= 0) this.particles.splice(i, 1);
     }

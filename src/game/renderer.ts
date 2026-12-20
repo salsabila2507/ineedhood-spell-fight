@@ -1,16 +1,42 @@
 import type { Fighter, GameEngine } from "./engine";
 
-
-type SpriteKey = "0xyas" | "seezed";
+type SpriteKey =
+  | "0xyas-idle1"
+  | "0xyas-idle2"
+  | "0xyas-punch"
+  | "0xyas-slash-windup"
+  | "0xyas-slash-strike"
+  | "0xyas-cast"
+  | "0xyas-hit"
+  | "seezed-idle1"
+  | "seezed-idle2"
+  | "seezed-charge"
+  | "seezed-attack"
+  | "seezed-shield"
+  | "seezed-hit"
+  | "seezed-ko";
 
 interface LoadedSprite {
   img: HTMLImageElement;
   ready: boolean;
+  heightScale: number;
 }
 
-const SPRITE_URLS: Record<SpriteKey, string> = {
-  "0xyas": "sprites/0xyas.png",
-  seezed: "sprites/seezed.png"
+const SPRITE_SPECS: Record<SpriteKey, { url: string; heightScale: number }> = {
+  "0xyas-idle1": { url: "sprites/0xyas.png", heightScale: 1.0 },
+  "0xyas-idle2": { url: "sprites/0xyas-idle2.png", heightScale: 1.0 },
+  "0xyas-punch": { url: "sprites/0xyas-punch.png", heightScale: 0.96 },
+  "0xyas-slash-windup": { url: "sprites/0xyas-slash-windup.png", heightScale: 0.88 },
+  "0xyas-slash-strike": { url: "sprites/0xyas-slash-strike.png", heightScale: 0.96 },
+  "0xyas-cast": { url: "sprites/0xyas-cast.png", heightScale: 1.02 },
+  "0xyas-hit": { url: "sprites/0xyas-hit.png", heightScale: 0.96 },
+  "seezed-idle1": { url: "sprites/seezed-idle1.png", heightScale: 1.0 },
+  "seezed-idle2": { url: "sprites/seezed-idle2.png", heightScale: 1.0 },
+  "seezed-charge": { url: "sprites/seezed-charge.png", heightScale: 0.98 },
+  "seezed-attack": { url: "sprites/seezed-attack.png", heightScale: 0.92 },
+  "seezed-shield": { url: "sprites/seezed-shield.png", heightScale: 0.97 },
+  "seezed-hit": { url: "sprites/seezed-hit.png", heightScale: 0.96 },
+  "seezed-ko": { url: "sprites/seezed-ko.png", heightScale: 0.62 }
 };
 
 export class ArenaRenderer {
@@ -22,8 +48,20 @@ export class ArenaRenderer {
 
   constructor() {
     this.sprites = {
-      "0xyas": this.loadSprite("0xyas"),
-      seezed: this.loadSprite("seezed")
+      "0xyas-idle1": this.loadSprite("0xyas-idle1"),
+      "0xyas-idle2": this.loadSprite("0xyas-idle2"),
+      "0xyas-punch": this.loadSprite("0xyas-punch"),
+      "0xyas-slash-windup": this.loadSprite("0xyas-slash-windup"),
+      "0xyas-slash-strike": this.loadSprite("0xyas-slash-strike"),
+      "0xyas-cast": this.loadSprite("0xyas-cast"),
+      "0xyas-hit": this.loadSprite("0xyas-hit"),
+      "seezed-idle1": this.loadSprite("seezed-idle1"),
+      "seezed-idle2": this.loadSprite("seezed-idle2"),
+      "seezed-charge": this.loadSprite("seezed-charge"),
+      "seezed-attack": this.loadSprite("seezed-attack"),
+      "seezed-shield": this.loadSprite("seezed-shield"),
+      "seezed-hit": this.loadSprite("seezed-hit"),
+      "seezed-ko": this.loadSprite("seezed-ko")
     };
     this.scratch = document.createElement("canvas");
     this.scratchCtx = this.scratch.getContext("2d")!;
@@ -82,6 +120,7 @@ export class ArenaRenderer {
     this.drawAsphaltCracks(ctx, width, groundY, engine);
     this.drawShockwaves(ctx, width, groundY, engine);
 
+    this.drawAfterimages(ctx, width, height, groundY, engine);
     this.drawFighter(ctx, width, height, groundY, engine.player, engine.time);
     this.drawFighter(ctx, width, height, groundY, engine.enemy, engine.time, engine.banHammer !== null);
 
@@ -130,8 +169,9 @@ export class ArenaRenderer {
   }
 
   private loadSprite(key: SpriteKey): LoadedSprite {
+    const spec = SPRITE_SPECS[key];
     const img = new Image();
-    const slot: LoadedSprite = { img, ready: false };
+    const slot: LoadedSprite = { img, ready: false, heightScale: spec.heightScale };
     img.decoding = "async";
     img.onload = () => {
       slot.ready = img.naturalWidth > 0;
@@ -139,8 +179,69 @@ export class ArenaRenderer {
     img.onerror = () => {
       slot.ready = false;
     };
-    img.src = new URL(SPRITE_URLS[key], document.baseURI).href;
+    img.src = new URL(spec.url, document.baseURI).href;
     return slot;
+  }
+
+  private getPoseKey(f: Fighter, time: number): SpriteKey {
+    if (f.id === "0xYAS") {
+      switch (f.state) {
+        case "punch_windup":
+        case "slash_windup":
+          return "0xyas-slash-windup";
+        case "punch":
+          return "0xyas-punch";
+        case "slash":
+          return "0xyas-slash-strike";
+        case "ban_cast":
+          return "0xyas-cast";
+        case "hit":
+        case "stunned":
+        case "ko":
+          return "0xyas-hit";
+        default:
+          return Math.floor(time * 1.8) % 2 === 0 ? "0xyas-idle1" : "0xyas-idle2";
+      }
+    }
+    switch (f.state) {
+      case "telegraph":
+        return f.telegraphLabel === "SAFU SHIELD" ? "seezed-shield" : "seezed-charge";
+      case "enemy_attack":
+        return "seezed-attack";
+      case "hit":
+      case "stunned":
+        return "seezed-hit";
+      case "ko":
+        return "seezed-ko";
+      default:
+        return Math.floor((time + 0.3) * 1.65) % 2 === 0 ? "seezed-idle1" : "seezed-idle2";
+    }
+  }
+
+  private drawAfterimages(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    groundY: number,
+    engine: GameEngine
+  ): void {
+    for (const ghost of engine.afterimages) {
+      const key = ghost.pose as SpriteKey;
+      const sprite = this.sprites[key];
+      if (!sprite || !sprite.ready) continue;
+      const sx = this.arenaToScreenX(ghost.x, width);
+      const sy = this.arenaToScreenY(ghost.y, groundY, height);
+      const baseH = Math.min(height * 0.47, 380) * (ghost.isPlayer ? 1.06 : 1.0);
+      const dh = baseH * sprite.heightScale;
+      const dw = sprite.img.naturalWidth * (dh / sprite.img.naturalHeight);
+      const alpha = Math.max(0, (ghost.life / ghost.maxLife) * 0.52);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(sx, sy);
+      this.blitSprite(ctx, sprite.img, -dw / 2, -dh, dw, dh, ghost.color);
+      ctx.restore();
+    }
   }
 
   private arenaToScreenX(normX: number, width: number): number {
@@ -453,46 +554,49 @@ export class ArenaRenderer {
     const sy = this.arenaToScreenY(f.y, groundY, height);
     const unit = Math.min(width, height) * 0.0022;
     const isPlayer = f.id === "0xYAS";
-    const bob = f.state === "ko" ? 0 : Math.sin(time * 3.2 + (isPlayer ? 0 : 1.3)) * 1.6 * unit;
-    const key: SpriteKey = isPlayer ? "0xyas" : "seezed";
-    const sprite = this.sprites[key];
-    const drawH = this.fighterDrawHeight(f, height);
-    const drawW = sprite.ready ? sprite.img.naturalWidth * (drawH / sprite.img.naturalHeight) : drawH * 0.5;
+    const poseKey = this.getPoseKey(f, time);
+    const sprite = this.sprites[poseKey];
+    const fallbackSprite = this.sprites[isPlayer ? "0xyas-idle1" : "seezed-idle1"];
+    const activeSprite = sprite.ready ? sprite : fallbackSprite;
+    const drawH = this.fighterDrawHeight(f, height, activeSprite.heightScale);
+    const drawW = activeSprite.ready
+      ? activeSprite.img.naturalWidth * (drawH / activeSprite.img.naturalHeight)
+      : drawH * 0.5;
 
     // Grounded contact shadow directly under the feet (stays on the floor when airborne)
     const airborne = Math.max(0, Math.min(1, f.y / 0.2));
-    const shadowW = isPlayer ? drawW * 0.42 : drawW * 0.5;
+    const shadowW = isPlayer ? drawW * 0.38 : drawW * 0.44;
     ctx.save();
-    ctx.fillStyle = "rgba(0, 0, 0, " + (0.55 - airborne * 0.25).toFixed(2) + ")";
+    ctx.fillStyle = "rgba(0, 0, 0, " + (0.58 - airborne * 0.25).toFixed(2) + ")";
     ctx.beginPath();
-    ctx.ellipse(sx, groundY + 3, shadowW * (1 - airborne * 0.25), drawH * 0.035, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, groundY + 3, shadowW * (1 - airborne * 0.25), drawH * 0.036, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     ctx.save();
-    ctx.globalAlpha = 0.2;
+    ctx.globalAlpha = 0.22;
     ctx.fillStyle = isPlayer ? "#3df5ff" : "#ffc23d";
     ctx.beginPath();
-    ctx.ellipse(sx, groundY + 16, shadowW * 0.9, drawH * 0.022, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, groundY + 15, shadowW * 0.88, drawH * 0.022, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    ctx.save();
-    ctx.translate(sx, sy + bob);
-    // 0xYAS art faces right. SEE-ZED art is frontal with his raised (aura) hand on the
-    // viewer-left, so keep him unmirrored: the raised hand points toward 0xYAS.
-    ctx.scale(isPlayer ? f.facing : 1, 1);
+    const hitJitterX = f.flashTimer > 0.06 ? (Math.random() - 0.5) * 9 * unit : 0;
 
-    if (f.state === "ko") {
+    ctx.save();
+    ctx.translate(sx + hitJitterX, sy);
+
+    // Only rotate 0xYAS on KO; SEE-ZED uses his dedicated kneeling KO pose.
+    if (f.state === "ko" && isPlayer) {
       ctx.rotate(-Math.PI * 0.42);
       ctx.translate(0, 26 * unit);
     }
 
-    if (isPlayer && f.chargeGlow > 0.08) {
+    if (isPlayer && (f.chargeGlow > 0.08 || f.state === "slash_windup")) {
       ctx.save();
-      const g = Math.min(0.95, f.chargeGlow);
-      const aura = ctx.createRadialGradient(0, -drawH * 0.5, drawH * 0.2, 0, -drawH * 0.5, drawH * 0.68);
-      aura.addColorStop(0, "rgba(62, 244, 255, " + (g * 0.28).toFixed(2) + ")");
+      const g = Math.min(0.95, Math.max(f.chargeGlow, f.state === "slash_windup" ? 0.85 : 0));
+      const aura = ctx.createRadialGradient(0, -drawH * 0.5, drawH * 0.16, 0, -drawH * 0.5, drawH * 0.68);
+      aura.addColorStop(0, "rgba(62, 244, 255, " + (g * 0.3).toFixed(2) + ")");
       aura.addColorStop(1, "rgba(62, 244, 255, 0)");
       ctx.fillStyle = aura;
       ctx.beginPath();
@@ -507,20 +611,51 @@ export class ArenaRenderer {
       const shield = f.telegraphLabel === "SAFU SHIELD";
       ctx.strokeStyle = shield
         ? "rgba(255, 204, 64, " + pulse.toFixed(2) + ")"
-        : "rgba(255, 150, 62, " + pulse.toFixed(2) + ")";
-      ctx.shadowColor = shield ? "#ffc23d" : "#ff8a2b";
+        : "rgba(255, 160, 52, " + pulse.toFixed(2) + ")";
+      ctx.shadowColor = shield ? "#ffc23d" : "#ff9b2b";
       ctx.shadowBlur = 24;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = shield ? 4 : 3;
       ctx.beginPath();
-      ctx.ellipse(0, -drawH * 0.5, drawW * 0.62 + f.telegraphProgress * 10, drawH * 0.56 + f.telegraphProgress * 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        0,
+        -drawH * 0.5,
+        drawW * 0.56 + f.telegraphProgress * 12,
+        drawH * 0.55 + f.telegraphProgress * 10,
+        0,
+        0,
+        Math.PI * 2
+      );
       ctx.stroke();
       ctx.restore();
     }
 
     const isFlash = f.flashTimer > 0;
 
-    if (sprite.ready) {
-      this.drawAnimeFighter(ctx, sprite.img, f, height, time, isFlash);
+    if (activeSprite.ready) {
+      this.drawAnimeFighter(ctx, activeSprite.img, f, drawW, drawH, time, isFlash);
+    }
+
+    // Sharp anime 4-point glint star on katana hilt during iaijutsu slash windup
+    if (isPlayer && f.state === "slash_windup") {
+      const p = 1 - Math.max(0, Math.min(1, f.stateTimer / Math.max(0.01, f.stateDuration)));
+      const glintR = (14 + Math.sin(p * Math.PI) * 26) * unit;
+      const gx = -drawW * 0.04;
+      const gy = -drawH * 0.44;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "#3df5ff";
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI) / 4;
+        const rad = i % 2 === 0 ? glintR : glintR * 0.2;
+        if (i === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+        else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
 
     ctx.restore();
@@ -549,12 +684,12 @@ export class ArenaRenderer {
       ctx.save();
       const haloY = headY - 18;
       for (let i = 0; i < 3; i++) {
-        const ang = time * 5 + (i * Math.PI * 2) / 3;
+        const ang = time * 5.6 + (i * Math.PI * 2) / 3;
         ctx.fillStyle = "#ffe066";
         ctx.shadowColor = "#ffb02e";
         ctx.shadowBlur = 10;
         ctx.beginPath();
-        ctx.arc(sx + Math.cos(ang) * 22, haloY - 12 + Math.sin(ang) * 6, 4, 0, Math.PI * 2);
+        ctx.arc(sx + Math.cos(ang) * 24, haloY - 12 + Math.sin(ang) * 6, 4.2, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.fillStyle = "#ff7be2";
@@ -567,56 +702,58 @@ export class ArenaRenderer {
     }
   }
 
-  /**
-   * Both approved illustrations are full-body with a little padding. 0xYAS is in a wide
-   * crouched stance, so his drawn height is scaled slightly up to match SEE-ZED's upright
-   * body proportions (head size / torso) when they face each other.
-   */
-  private fighterDrawHeight(f: Fighter, height: number): number {
+  private fighterDrawHeight(f: Fighter, height: number, poseHeightScale = 1): number {
     const base = Math.min(height * 0.47, 380);
-    return f.id === "0xYAS" ? base * 1.06 : base;
+    return base * (f.id === "0xYAS" ? 1.06 : 1.0) * poseHeightScale;
   }
 
   private drawAnimeFighter(
     ctx: CanvasRenderingContext2D,
     img: HTMLImageElement,
     f: Fighter,
-    height: number,
+    dw: number,
+    dh: number,
     time: number,
     isFlash: boolean
   ): void {
-    const dh = this.fighterDrawHeight(f, height);
-    const scale = dh / img.naturalHeight;
-    const dw = img.naturalWidth * scale;
+    const isPlayer = f.id === "0xYAS";
+    const dir = isPlayer ? 1 : -1;
+    const phase = isPlayer ? 0 : 1.4;
 
-    // Both approved illustrations face toward screen-right / front; the parent transform
-    // applies f.facing, and the enemy faces left.
-    const breathe = 1 + Math.sin(time * 2.4 + (f.id === "0xYAS" ? 0 : 1.3)) * 0.01;
-    const attacking =
-      f.state === "punch" || f.state === "slash" || f.state === "enemy_attack" || f.state === "ban_cast";
-    const lean = attacking ? (f.state === "slash" ? 0.14 : 0.09) : f.state === "hit" ? -0.08 : 0;
-    const lunge = attacking ? dw * 0.04 : 0;
+    // Foot-anchored breathing squash & stretch (feet stay strictly planted at y = 0)
+    const breatheWave = f.state === "ko" ? 0 : Math.sin(time * 4.2 + phase);
+    let scaleY = 1 + breatheWave * 0.016;
+    let scaleX = 1 - breatheWave * 0.008;
+    let lean = 0;
+
+    if (f.state === "punch_windup" || f.state === "slash_windup") {
+      scaleY = 0.94;
+      scaleX = 1.05;
+      lean = -0.05 * dir;
+    } else if (f.state === "punch" || f.state === "slash" || f.state === "enemy_attack") {
+      const p = 1 - Math.max(0, Math.min(1, f.stateTimer / Math.max(0.01, f.stateDuration)));
+      const snap = Math.max(0, 1 - p * 2.2);
+      scaleX = 1 + snap * 0.06;
+      scaleY = 1 - snap * 0.03;
+      lean = (f.state === "slash" ? 0.08 : 0.06) * dir * (0.4 + snap * 0.6);
+    } else if (f.state === "hit" || f.state === "stunned") {
+      lean = -0.07 * dir;
+      scaleY = 0.97;
+      scaleX = 1.03;
+    }
 
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-
-    if (attacking) {
-      for (let i = 3; i >= 1; i--) {
-        ctx.save();
-        ctx.globalAlpha = 0.09 * i;
-        ctx.translate(-i * dw * 0.08 - lunge * 0.2, 0);
-        this.blitSprite(ctx, img, -dw / 2, -dh, dw, dh * breathe, "rgba(80, 230, 255, 0.55)");
-        ctx.restore();
-      }
-    }
-
-    ctx.translate(lunge, 0);
     ctx.rotate(lean);
-    ctx.scale(1, breathe);
+    ctx.scale(scaleX, scaleY);
 
-    // Silhouette-masked hit flash: tint is applied with source-atop, so only sprite pixels change.
-    const tint = isFlash ? "rgba(255, 70, 80, 0.2)" : null;
+    // Classic fighting-game hit-confirm: brief white-hot flash frame then crimson tint
+    const tint = !isFlash
+      ? null
+      : f.flashTimer > 0.12
+        ? "rgba(255, 255, 255, 0.42)"
+        : "rgba(255, 70, 80, 0.24)";
     this.blitSprite(ctx, img, -dw / 2, -dh, dw, dh, tint);
     ctx.restore();
   }
